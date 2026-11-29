@@ -18,6 +18,10 @@ let endsAt = 0; // Date.now() when the current phase ends
 let pausedLeft: number | null = null; // ms left, while paused
 let lastShown = -1;
 let switched = false; // "Switch sides" said for this phase
+let tipped = false; // form reminder given for this phase
+const lastTip = new Map<string, string>(); // per move, so rounds don't repeat the same reminder
+/** How far into a move the voice gives its form reminder (before any "Switch sides" at halfway). */
+const TIP_AT_MS = 8_000;
 let timer: number | undefined;
 let wakeLock: { release(): Promise<void> } | null = null;
 const sounds = new Sounds();
@@ -180,6 +184,8 @@ function enterPhase(i: number) {
   pausedLeft = null;
   lastShown = -1;
   switched = false;
+  tipped = false;
+  $("tip").hidden = true;
 
   document.body.dataset.phase = phase.kind;
   $("move-name").textContent = phase.move.name;
@@ -246,6 +252,20 @@ function showForm(move: Move) {
   else dialog.setAttribute("open", "");
 }
 
+/** One of the move's tips or things to avoid, at random, not the same as last time. */
+function pickTip(move: Move, random = Math.random): string | null {
+  const form = move.form;
+  if (!form) return null;
+  const pool = [
+    ...form.tips,
+    ...(form.avoid ?? []).map((a) => `Watch out for ${a.charAt(0).toLowerCase()}${a.slice(1)}`),
+  ];
+  const fresh = pool.length > 1 ? pool.filter((t) => t !== lastTip.get(move.id)) : pool;
+  const tip = fresh[Math.floor(random() * fresh.length)] ?? null;
+  if (tip) lastTip.set(move.id, tip);
+  return tip;
+}
+
 function render() {
   const phase = plan[index];
   const left = pausedLeft ?? Math.max(0, endsAt - Date.now());
@@ -254,6 +274,16 @@ function render() {
     $("seconds").textContent = String(shown);
     if (pausedLeft === null && shown > 0 && shown <= 3 && lastShown !== -1) sounds.tick();
     lastShown = shown;
+  }
+  const elapsed = phase.seconds * 1000 - left;
+  if (phase.kind === "work" && !tipped && pausedLeft === null && elapsed >= TIP_AT_MS && left > 3_000) {
+    tipped = true;
+    const tip = pickTip(phase.move);
+    if (tip) {
+      $("tip").textContent = tip;
+      $("tip").hidden = false;
+      sounds.say(tip);
+    }
   }
   if (phase.move.switchHalfway && !switched && left <= (phase.seconds * 1000) / 2) {
     switched = true;

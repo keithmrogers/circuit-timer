@@ -181,38 +181,39 @@ test.describe("routines", () => {
   });
 });
 
-test.describe("voice", () => {
-  // Headless Chromium has no voices, so stand in a fake speechSynthesis that records what it says.
-  async function fakeVoices(page: Page) {
-    await page.addInitScript(() => {
-      const voices = [
-        { name: "Samantha", lang: "en-US", voiceURI: "samantha", default: true, localService: true },
-        { name: "Daniel", lang: "en-GB", voiceURI: "daniel", default: false, localService: true },
-        { name: "Amélie", lang: "fr-CA", voiceURI: "amelie", default: false, localService: true },
-      ];
-      const spoken: { text: string; voice: string | null }[] = [];
-      (window as unknown as { spoken: typeof spoken }).spoken = spoken;
-      class Utterance {
-        text: string;
-        voice: { name: string } | null = null;
-        lang = "";
-        rate = 1;
-        constructor(text: string) {
-          this.text = text;
-        }
+// Headless Chromium has no voices, so stand in a fake speechSynthesis that records what it says.
+async function fakeVoices(page: Page) {
+  await page.addInitScript(() => {
+    const voices = [
+      { name: "Samantha", lang: "en-US", voiceURI: "samantha", default: true, localService: true },
+      { name: "Daniel", lang: "en-GB", voiceURI: "daniel", default: false, localService: true },
+      { name: "Amélie", lang: "fr-CA", voiceURI: "amelie", default: false, localService: true },
+    ];
+    const spoken: { text: string; voice: string | null }[] = [];
+    (window as unknown as { spoken: typeof spoken }).spoken = spoken;
+    class Utterance {
+      text: string;
+      voice: { name: string } | null = null;
+      lang = "";
+      rate = 1;
+      constructor(text: string) {
+        this.text = text;
       }
-      const synth = Object.assign(new EventTarget(), {
-        getVoices: () => voices,
-        speak: (u: Utterance) => spoken.push({ text: u.text, voice: u.voice?.name ?? null }),
-        cancel: () => undefined,
-      });
-      Object.defineProperty(window, "speechSynthesis", { value: synth, configurable: true });
-      Object.defineProperty(window, "SpeechSynthesisUtterance", { value: Utterance, configurable: true });
+    }
+    const synth = Object.assign(new EventTarget(), {
+      getVoices: () => voices,
+      speak: (u: Utterance) => spoken.push({ text: u.text, voice: u.voice?.name ?? null }),
+      cancel: () => undefined,
     });
-  }
-  const spoken = (page: Page) =>
-    page.evaluate(() => (window as unknown as { spoken: { text: string; voice: string | null }[] }).spoken);
+    Object.defineProperty(window, "speechSynthesis", { value: synth, configurable: true });
+    Object.defineProperty(window, "SpeechSynthesisUtterance", { value: Utterance, configurable: true });
+  });
+}
+const spoken = (page: Page) =>
+  page.evaluate(() => (window as unknown as { spoken: { text: string; voice: string | null }[] }).spoken);
 
+
+test.describe("voice", () => {
   test("lists English voices, tests the chosen one, and remembers it per routine", async ({ page }) => {
     await fakeVoices(page);
     await page.goto("/");
@@ -315,5 +316,79 @@ test.describe("where you feel it and good form", () => {
     const dialog = page.getByRole("dialog", { name: "Plank" });
     await expect(dialog.getByRole("img", { name: "Plank, done right" })).toBeVisible();
     await expect(dialog.locator("animate")).toHaveCount(0);
+  });
+});
+
+test.describe("spoken form reminders", () => {
+  const SQUAT_REMINDERS = [
+    "Sit back, like there's a chair behind you",
+    "Knees point the same way as your toes",
+    "Keep your chest up and heels down",
+    "Watch out for knees falling inward",
+  ];
+
+  test("about 8 s into a move, the voice says one of its tips, also shown on screen", async ({ page }) => {
+    await fakeVoices(page);
+    await page.clock.install();
+    await page.goto("/");
+    await page.getByRole("button", { name: "Start" }).click();
+    await page.getByRole("button", { name: "Skip" }).click(); // ready
+    await page.getByRole("button", { name: "Skip" }).click(); // warm up
+    await expect(page.locator("#move-name")).toHaveText("Squats");
+    const tip = page.locator("#tip");
+
+    await page.clock.runFor(7_000);
+    await expect(tip).toBeHidden();
+    await page.clock.runFor(1_500);
+    await expect(tip).toBeVisible();
+    const said = (await spoken(page)).at(-1)!.text;
+    expect(SQUAT_REMINDERS).toContain(said);
+    await expect(tip).toHaveText(said);
+
+    // Once per move, gone in the rest, and none during rests.
+    await page.clock.runFor(10_000);
+    expect((await spoken(page)).filter((x) => SQUAT_REMINDERS.includes(x.text))).toHaveLength(1);
+    await page.getByRole("button", { name: "Skip" }).click();
+    await expect(page.locator("#move-name")).toHaveText("Rest");
+    await expect(tip).toBeHidden();
+    await page.clock.runFor(15_000);
+    await expect(tip).toBeHidden();
+  });
+
+  test("no reminder while paused", async ({ page }) => {
+    await fakeVoices(page);
+    await page.clock.install();
+    await page.goto("/");
+    await page.getByRole("button", { name: "Start" }).click();
+    await page.getByRole("button", { name: "Skip" }).click();
+    await page.getByRole("button", { name: "Skip" }).click();
+    await page.clock.runFor(5_000);
+    await page.getByRole("button", { name: "Pause" }).click();
+    await page.clock.runFor(20_000);
+    await expect(page.locator("#tip")).toBeHidden();
+    await page.getByRole("button", { name: "Go" }).click();
+    await page.clock.runFor(3_500);
+    await expect(page.locator("#tip")).toBeVisible();
+  });
+
+  test("the same move gets a different reminder next round", async ({ page }) => {
+    await fakeVoices(page);
+    await page.clock.install();
+    await page.goto("/");
+    await page.locator('label:has(input[name="rounds"][value="3"])').click();
+    await page.getByRole("button", { name: "Start" }).click();
+    const skip = page.getByRole("button", { name: "Skip" });
+    await skip.click(); // ready
+    await skip.click(); // warm up
+    const tips: string[] = [];
+    for (let round = 0; round < 3; round++) {
+      await expect(page.locator("#move-name")).toHaveText("Squats");
+      await page.clock.runFor(8_500);
+      tips.push((await page.locator("#tip").textContent())!);
+      // skip to the next round's squats: 7 moves + 7 rests
+      for (let i = 0; i < 14; i++) await skip.click();
+    }
+    expect(tips[1]).not.toBe(tips[0]);
+    expect(tips[2]).not.toBe(tips[1]);
   });
 });
