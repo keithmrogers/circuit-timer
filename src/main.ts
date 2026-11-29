@@ -1,5 +1,6 @@
 import "./style.css";
 import { formAnimation } from "./form";
+import { parseSpotify, spotifyUrl } from "./music";
 import { buildPlan, totalSeconds, type Choices, type Phase } from "./plan";
 import { drawing, findRoutine, ROUTINES, type Move, type Routine } from "./routines";
 import { Sounds } from "./sounds";
@@ -10,6 +11,8 @@ const RING = 2 * Math.PI * 52;
 const STORAGE_KEY = "circuit-timer:routine";
 // One voice per routine, so each person keeps the voice they picked.
 const voiceKey = (routineId: string) => `circuit-timer:voice:${routineId}`;
+// One playlist per routine, so each person gets their own music.
+const musicKey = (routineId: string) => `circuit-timer:music:${routineId}`;
 
 let routine: Routine = ROUTINES[0];
 let plan: Phase[] = [];
@@ -53,6 +56,41 @@ function store(key: string, value: string | null) {
   } catch {
     /* private mode: just don't remember */
   }
+}
+
+// ---------- music ----------
+
+function renderMusic() {
+  const ref = parseSpotify(load(musicKey(routine.id)) ?? "");
+  const play = $<HTMLAnchorElement>("music-play");
+  play.hidden = !ref;
+  if (ref) play.href = spotifyUrl(ref);
+  $("music-edit").textContent = ref ? "Change" : "Add music";
+  $("music-edit").hidden = false;
+  $("music-remove").hidden = !ref;
+  $("music-form").hidden = true;
+  $<HTMLInputElement>("music-link").value = ref ? spotifyUrl(ref) : "";
+  $("music-hint").textContent = "In Spotify: open the playlist, tap ··· then Share, then Copy link.";
+  $("music-hint").classList.remove("error");
+}
+
+function editMusic() {
+  $("music-form").hidden = false;
+  $("music-edit").hidden = true;
+  $<HTMLInputElement>("music-link").focus();
+}
+
+function saveMusic(e: Event) {
+  e.preventDefault();
+  const raw = $<HTMLInputElement>("music-link").value;
+  const ref = parseSpotify(raw);
+  if (!ref) {
+    $("music-hint").textContent = "That doesn't look like a Spotify link. Copy it from Spotify's Share menu.";
+    $("music-hint").classList.add("error");
+    return;
+  }
+  store(musicKey(routine.id), spotifyUrl(ref));
+  renderMusic();
 }
 
 // ---------- voice ----------
@@ -131,6 +169,7 @@ function selectRoutine(r: Routine) {
   }
 
   renderVoices();
+  renderMusic();
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="routine"]')) {
     input.checked = input.value === r.id;
   }
@@ -366,6 +405,12 @@ function skip() {
 }
 
 $("start").addEventListener("click", start);
+$("music-edit").addEventListener("click", editMusic);
+$("music-form").addEventListener("submit", saveMusic);
+$("music-remove").addEventListener("click", () => {
+  store(musicKey(routine.id), null);
+  renderMusic();
+});
 $("howto").addEventListener("click", () => showForm(plan[index].move));
 $<HTMLDialogElement>("form-dialog").addEventListener("close", () => {
   ($("form-art") as unknown as SVGSVGElement).innerHTML = "";

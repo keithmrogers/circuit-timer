@@ -33,6 +33,23 @@
           <div class="choices" id="work-choices"></div>
         </fieldset>
 
+        <div class="music" id="music">
+          <a id="music-play" class="music-play" href="#" target="_blank" rel="noopener" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>
+            Play music
+          </a>
+          <button type="button" id="music-edit" class="ghost">Add music</button>
+          <form id="music-form" class="music-form" hidden>
+            <label for="music-link">Spotify playlist link</label>
+            <div class="music-form-row">
+              <input id="music-link" type="url" inputmode="url" autocomplete="off" placeholder="https://open.spotify.com/playlist/..." />
+              <button type="submit" class="ghost">Save</button>
+              <button type="button" id="music-remove" class="ghost">Remove</button>
+            </div>
+            <p class="hint" id="music-hint">In Spotify: open the playlist, tap ··· then Share, then Copy link.</p>
+          </form>
+        </div>
+
         <label class="toggle"><input type="checkbox" id="sound" checked /> Sounds and voice</label>
         <div class="voice-row" id="voice-row" hidden>
           <label for="voice">Voice</label>

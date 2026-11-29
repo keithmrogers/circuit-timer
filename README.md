@@ -12,6 +12,8 @@ Pick one on the start screen. The app remembers the last one used; `?routine=<id
 
 Each move shows **where you feel it**: orange-red glows on the drawing (and labels) for where you feel it most, yellow for a little. **Am I doing it right?** (on the workout screen, or tap any move on the start screen) pauses the timer and loops an animation of good form with a few tips; it shows a still picture when the tablet asks for reduced motion. About 8 seconds into each move the voice also gives one form reminder, picked at random from that move's tips (never the same one twice in a row), and shows it on screen.
 
+**Music:** tap **Add music** on the start screen and paste a Spotify playlist link (in Spotify: ··· → Share → Copy link). Each routine keeps its own. **Play music** then opens it in the Spotify app; switch back to the timer and tap Start. Beeps play over the music instead of stopping it (Safari's Audio Session API, where supported); the voice briefly lowers the music while it talks. No Spotify login or Premium needed beyond what the Spotify app itself needs.
+
 The start screen also has a **Voice** picker (the tablet's English voices, with a Test button). Each routine remembers its own voice, so each person keeps theirs. More voices: iPad Settings → Accessibility → Spoken Content → Voices (the Enhanced and Premium ones sound far better); Android: Settings → Text-to-speech.
 
 Each matches a printable poster. To add a routine, write a `Routine` in `src/routines.ts` and add it to `ROUTINES`; the timings, rest drawing, colors and move list all come from there.

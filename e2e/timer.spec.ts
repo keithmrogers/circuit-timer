@@ -392,3 +392,49 @@ test.describe("spoken form reminders", () => {
     expect(tips[2]).not.toBe(tips[1]);
   });
 });
+
+test.describe("music", () => {
+  test("save a Spotify playlist per routine and open it from Play music", async ({ page }) => {
+    await page.goto("/");
+    const play = page.getByRole("link", { name: "Play music" });
+    await expect(play).toBeHidden();
+
+    await page.getByRole("button", { name: "Add music" }).click();
+    await page.getByLabel("Spotify playlist link").fill("https://open.spotify.com/intl-de/playlist/37i9dQZF1DX76Wlfdnj7AP?si=abc123");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(play).toBeVisible();
+    await expect(play).toHaveAttribute("href", "https://open.spotify.com/playlist/37i9dQZF1DX76Wlfdnj7AP");
+    await expect(play).toHaveAttribute("target", "_blank");
+
+    // The other routine has its own (none yet); both survive a reload.
+    await page.locator('label:has(input[name="routine"][value="chair-counter"])').click();
+    await expect(play).toBeHidden();
+    await page.getByRole("button", { name: "Add music" }).click();
+    await page.getByLabel("Spotify playlist link").fill("spotify:playlist:0vvXsWCC9xrXsKd4FyS8kM");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(play).toHaveAttribute("href", "https://open.spotify.com/playlist/0vvXsWCC9xrXsKd4FyS8kM");
+
+    await page.reload();
+    await expect(play).toHaveAttribute("href", "https://open.spotify.com/playlist/0vvXsWCC9xrXsKd4FyS8kM");
+    await page.locator('label:has(input[name="routine"][value="kids"])').click();
+    await expect(play).toHaveAttribute("href", "https://open.spotify.com/playlist/37i9dQZF1DX76Wlfdnj7AP");
+  });
+
+  test("rejects links that aren't Spotify, and can remove the playlist", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Add music" }).click();
+    await page.getByLabel("Spotify playlist link").fill("https://example.com/playlist/37i9dQZF1DX76Wlfdnj7AP");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("That doesn't look like a Spotify link.", { exact: false })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Play music" })).toBeHidden();
+
+    await page.getByLabel("Spotify playlist link").fill("https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("link", { name: "Play music" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Change" }).click();
+    await page.getByRole("button", { name: "Remove" }).click();
+    await expect(page.getByRole("link", { name: "Play music" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Add music" })).toBeVisible();
+  });
+});
