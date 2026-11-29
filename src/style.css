@@ -101,7 +101,8 @@ legend { font-weight: 800; font-size: 18px; margin-bottom: 8px; }
   list-style: none; padding: 0; margin: 28px 0 0;
   display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px;
 }
-.move-list li {
+.move-list button.move {
+  width: 100%; height: 100%; color: var(--ink); font-size: 16px;
   background: var(--accent-soft); border: 2px solid rgba(31, 42, 68, 0.12); border-radius: 14px;
   padding: 10px; display: flex; flex-direction: column; align-items: center; gap: 4px;
   font-weight: 800; text-align: center;
@@ -114,6 +115,19 @@ svg .wall { stroke: #8fa3b5; stroke-width: 5; }
 svg .accent { stroke: var(--orange); stroke-width: 3; }
 svg .accent.thick { stroke-width: 6; }
 svg .prop { stroke: #8fa3b5; }
+/* Muscle glows: under the figure, wide soft strokes. Orange-red = most, yellow = a little. */
+svg .glow-main { stroke: #e4572e; stroke-width: 14; opacity: 0.5; }
+svg .glow-also { stroke: #f2c14e; stroke-width: 14; opacity: 0.65; }
+
+.feel { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 10px; margin: 0; font-size: 20px; font-weight: 800; }
+.feel[hidden] { display: none; }
+.feel-label { color: var(--muted); }
+.feel-label + .chip { margin-left: -2px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: #fff; border: 2px solid rgba(31, 42, 68, 0.12); }
+.chip i { width: 16px; height: 16px; border-radius: 50%; }
+.chip.main i { background: #e4572e; }
+.chip.also i { background: #f2c14e; }
+.chip.also + .feel-label, .chip.main + .feel-label { margin-left: 10px; }
 
 /* Workout screen */
 #run { display: flex; flex-direction: column; gap: 12px; min-height: calc(100dvh - 48px); }
@@ -144,3 +158,21 @@ body[data-phase="rest"] .clock .ring, body[data-phase="ready"] .clock .ring { st
 #done h2 { font-size: clamp(48px, 9vw, 80px); color: var(--accent); }
 .stars { font-size: 56px; color: var(--orange); margin: 0; letter-spacing: 8px; }
 #done p { font-size: 20px; }
+
+/* "Am I doing it right?" */
+.howto-row { display: flex; justify-content: center; margin: 0; }
+.howto-row button[hidden] { display: none; }
+#form-dialog {
+  width: min(640px, calc(100vw - 32px)); max-height: calc(100dvh - 32px);
+  border: 0; border-radius: 20px; padding: 24px; color: var(--ink);
+  box-shadow: 0 20px 60px rgba(31, 42, 68, 0.3);
+}
+#form-dialog::backdrop { background: rgba(31, 42, 68, 0.45); }
+#form-dialog h2 { font-size: 34px; text-align: center; }
+#form-art { display: block; width: 100%; height: auto; aspect-ratio: 160 / 92; stroke-width: 3.5; margin: 8px 0; }
+.tips { list-style: none; padding: 0; margin: 16px 0 20px; display: flex; flex-direction: column; gap: 8px; font-size: 19px; font-weight: 700; }
+.tips li { padding-left: 32px; position: relative; }
+.tips li::before { position: absolute; left: 0; font-weight: 900; }
+.tips li.do::before { content: "✓"; color: var(--accent); }
+.tips li.avoid::before { content: "✗"; color: #b3261e; }
+#form-dialog form { display: flex; justify-content: center; margin: 0; }

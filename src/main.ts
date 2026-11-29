@@ -1,6 +1,7 @@
 import "./style.css";
+import { formAnimation } from "./form";
 import { buildPlan, totalSeconds, type Choices, type Phase } from "./plan";
-import { findRoutine, ROUTINES, type Routine } from "./routines";
+import { drawing, findRoutine, ROUTINES, type Move, type Routine } from "./routines";
 import { Sounds } from "./sounds";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -112,8 +113,18 @@ function selectRoutine(r: Routine) {
     .forEach((el) => el.addEventListener("change", updateTotal));
 
   $("move-list").innerHTML = r.moves
-    .map((m) => `<li><svg viewBox="0 0 160 92" aria-hidden="true">${m.art}</svg><span>${m.name}</span></li>`)
+    .map(
+      (m) =>
+        `<li><button type="button" class="move" data-move="${m.id}">` +
+        `<svg viewBox="0 0 160 92" aria-hidden="true">${drawing(m)}</svg><span>${m.name}</span></button></li>`,
+    )
     .join("");
+  for (const btn of document.querySelectorAll<HTMLButtonElement>("#move-list button.move")) {
+    btn.addEventListener("click", () => {
+      const m = r.moves.find((x) => x.id === btn.dataset.move);
+      if (m) showForm(m);
+    });
+  }
 
   renderVoices();
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="routine"]')) {
@@ -175,8 +186,9 @@ function enterPhase(i: number) {
   $("cue").textContent = phase.move.cue;
   $("switch").hidden = true;
   const art = $("art") as unknown as SVGSVGElement;
-  art.innerHTML = phase.move.art;
+  art.innerHTML = drawing(phase.move);
   art.setAttribute("aria-label", `Drawing of ${phase.move.name}`);
+  renderFeel(phase.move);
 
   const rounds = plan.reduce((n, p) => Math.max(n, p.round ?? 0), 0);
   $("round").textContent = phase.round ? `Round ${phase.round} of ${rounds}` : "";
@@ -192,6 +204,46 @@ function enterPhase(i: number) {
   if (i > 0) sounds.go();
 
   render();
+}
+
+function feelHtml(move: Move): string {
+  const feel = move.feel;
+  if (!feel) return "";
+  const chips = (names: string[], cls: string) =>
+    names.map((n) => `<span class="chip ${cls}"><i aria-hidden="true"></i>${escapeHtml(n)}</span>`).join("");
+  return (
+    `<span class="feel-label">Feel it most:</span>${chips(feel.main, "main")}` +
+    (feel.also?.length ? `<span class="feel-label">A little:</span>${chips(feel.also, "also")}` : "")
+  );
+}
+
+function renderFeel(move: Move) {
+  $("feel").hidden = !move.feel;
+  $("feel").innerHTML = feelHtml(move);
+  $("howto").hidden = !move.form;
+}
+
+// ---------- "Am I doing it right?" ----------
+
+let pausedForForm = false;
+
+function showForm(move: Move) {
+  if (!move.form) return;
+  const dialog = $<HTMLDialogElement>("form-dialog");
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  $("form-title").textContent = move.name;
+  const art = $("form-art") as unknown as SVGSVGElement;
+  art.innerHTML = formAnimation(move.form, reduced);
+  art.setAttribute("aria-label", `${move.name}, done right`);
+  $("form-feel").innerHTML = feelHtml(move);
+  $("form-tips").innerHTML =
+    move.form.tips.map((t) => `<li class="do">${escapeHtml(t)}</li>`).join("") +
+    (move.form.avoid ?? []).map((t) => `<li class="avoid"><b>Avoid:</b> ${escapeHtml(t)}</li>`).join("");
+  // Watching the demo shouldn't eat the work time.
+  pausedForForm = timer !== undefined && pausedLeft === null;
+  if (pausedForForm) togglePause();
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
 }
 
 function render() {
@@ -284,6 +336,12 @@ function skip() {
 }
 
 $("start").addEventListener("click", start);
+$("howto").addEventListener("click", () => showForm(plan[index].move));
+$<HTMLDialogElement>("form-dialog").addEventListener("close", () => {
+  ($("form-art") as unknown as SVGSVGElement).innerHTML = "";
+  if (pausedForForm && pausedLeft !== null && timer !== undefined) togglePause();
+  pausedForForm = false;
+});
 $<HTMLSelectElement>("voice").addEventListener("change", (e) => {
   const value = (e.target as HTMLSelectElement).value || null;
   sounds.voiceURI = value;

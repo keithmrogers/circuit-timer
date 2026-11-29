@@ -55,6 +55,8 @@
 
         <h2 id="move-name" aria-live="assertive"></h2>
         <p id="cue" class="cue"></p>
+        <p id="feel" class="feel" hidden></p>
+        <p class="howto-row"><button type="button" id="howto" class="ghost">Am I doing it right?</button></p>
         <p id="switch" class="switch" hidden>Switch sides!</p>
         <div class="stage">
           <svg id="art" viewBox="0 0 160 92" role="img" aria-label=""></svg>
@@ -83,6 +85,13 @@
         <button type="button" id="again" class="big">Back to start</button>
       </section>
     </main>
+    <dialog id="form-dialog" aria-labelledby="form-title">
+      <h2 id="form-title"></h2>
+      <svg id="form-art" viewBox="0 0 160 92" role="img" aria-label=""></svg>
+      <p id="form-feel" class="feel"></p>
+      <ul id="form-tips" class="tips"></ul>
+      <form method="dialog"><button type="submit" class="big" id="form-close">Got it</button></form>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

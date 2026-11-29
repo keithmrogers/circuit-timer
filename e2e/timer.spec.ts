@@ -249,3 +249,71 @@ test.describe("voice", () => {
     await expect(page.getByLabel("Voice", { exact: true })).toBeHidden();
   });
 });
+
+test.describe("where you feel it and good form", () => {
+  async function toSquats(page: Page) {
+    await open(page);
+    await page.getByRole("button", { name: "Start" }).click();
+    await page.getByRole("button", { name: "Skip" }).click(); // ready
+    await expect(page.locator("#feel")).toBeHidden(); // warm up: nothing to feel
+    await expect(page.getByRole("button", { name: "Am I doing it right?" })).toBeHidden();
+    await page.getByRole("button", { name: "Skip" }).click(); // warm up
+    await expect(page.locator("#move-name")).toHaveText("Squats");
+  }
+
+  test("each move names and highlights where you feel it", async ({ page }) => {
+    await toSquats(page);
+    await expect(page.locator("#feel")).toHaveText("Feel it most:ThighsGlutesA little:Belly");
+    await expect(page.locator("#art .glow-main")).toHaveCount(1);
+    await expect(page.locator("#art .glow-also")).toHaveCount(1);
+  });
+
+  test("Am I doing it right? pauses, shows the animation and tips, then resumes", async ({ page }) => {
+    await toSquats(page);
+    await page.clock.runFor(5_000);
+    await expect(page.getByRole("timer")).toHaveText("25");
+
+    await page.getByRole("button", { name: "Am I doing it right?" }).click();
+    const dialog = page.getByRole("dialog", { name: "Squats" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("img", { name: "Squats, done right" })).toBeVisible();
+    await expect(dialog.locator("animate")).not.toHaveCount(0);
+    await expect(dialog.getByText("Knees point the same way as your toes")).toBeVisible();
+    await expect(dialog.getByText("Avoid: Knees falling inward")).toBeVisible();
+
+    await page.clock.runFor(20_000);
+    await expect(page.getByRole("timer")).toHaveText("25"); // paused while watching
+
+    await dialog.getByRole("button", { name: "Got it" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+    await page.clock.runFor(5_000);
+    await expect(page.getByRole("timer")).toHaveText("20");
+  });
+
+  test("no form button during rests", async ({ page }) => {
+    await toSquats(page);
+    await page.getByRole("button", { name: "Skip" }).click();
+    await expect(page.locator("#move-name")).toHaveText("Rest");
+    await expect(page.getByRole("button", { name: "Am I doing it right?" })).toBeHidden();
+  });
+
+  test("tapping a move on the start screen shows how to do it", async ({ page }) => {
+    await page.goto("/?routine=chair-counter");
+    await page.getByRole("button", { name: "Sit-to-stand" }).click();
+    const dialog = page.getByRole("dialog", { name: "Sit-to-stand" });
+    await expect(dialog.getByText("Lean forward, nose over toes, then stand")).toBeVisible();
+    await expect(dialog.locator("#form-feel")).toContainText("Thighs");
+    await dialog.getByRole("button", { name: "Got it" }).click();
+    await expect(dialog).toBeHidden();
+  });
+
+  test("reduced motion shows a still picture", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Plank" }).click();
+    const dialog = page.getByRole("dialog", { name: "Plank" });
+    await expect(dialog.getByRole("img", { name: "Plank, done right" })).toBeVisible();
+    await expect(dialog.locator("animate")).toHaveCount(0);
+  });
+});

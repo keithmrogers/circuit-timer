@@ -10,6 +10,8 @@ Pick one on the start screen. The app remembers the last one used; `?routine=<id
 | `kids` | My Strength Circuit: bodyweight, floor OK | squats, wall push-ups, glute bridges, bear crawl, plank, step-back lunges, flamingo balance | 30/40 s work, 20 s rest, 1-3 rounds, ~15 min for 2 |
 | `chair-counter` | Chair & Counter Strength: no floor, easy on the lower back, long rests | sit-to-stand, counter push-ups, seated shoulder press, side leg raises, band pull-aparts, counter kickbacks, seated march, calf raises | 30/40 s work, 30 s rest, 2 min between rounds, 1-3 rounds, ~23 min for 2 |
 
+Each move shows **where you feel it**: orange-red glows on the drawing (and labels) for where you feel it most, yellow for a little. **Am I doing it right?** (on the workout screen, or tap any move on the start screen) pauses the timer and loops an animation of good form with a few tips; it shows a still picture when the tablet asks for reduced motion.
+
 The start screen also has a **Voice** picker (the tablet's English voices, with a Test button). Each routine remembers its own voice, so each person keeps theirs. More voices: iPad Settings → Accessibility → Spoken Content → Voices (the Enhanced and Premium ones sound far better); Android: Settings → Text-to-speech.
 
 Each matches a printable poster. To add a routine, write a `Routine` in `src/routines.ts` and add it to `ROUTINES`; the timings, rest drawing, colors and move list all come from there.
@@ -26,7 +28,7 @@ npm run dev        # http://localhost:5173
 npm test           # browser tests (Playwright, fake clock, so a full workout runs in seconds)
 ```
 
-Routines, moves and drawings are in `src/routines.ts`; `src/plan.ts` turns a routine into the timed phases.
+Routines, moves, drawings, muscle glows (`feel`) and form animations (`form`, two poses SVG tweens between) are in `src/routines.ts`; `src/plan.ts` turns a routine into the timed phases.
 
 ## Releasing
 Same flow as scavenger-v2. A release is one click, and you only merge the homelab PR.
