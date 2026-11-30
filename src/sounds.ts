@@ -36,6 +36,13 @@ export class Sounds {
   unlock() {
     if (!this.enabled) return;
     try {
+      // Safari: mix beeps with music from Spotify instead of stopping it.
+      const nav = navigator as Navigator & { audioSession?: { type: string } };
+      if (nav.audioSession) nav.audioSession.type = "ambient";
+    } catch {
+      /* older browsers */
+    }
+    try {
       const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       this.ctx ??= Ctx ? new Ctx() : null;
       void this.ctx?.resume();

@@ -181,38 +181,39 @@ test.describe("routines", () => {
   });
 });
 
-test.describe("voice", () => {
-  // Headless Chromium has no voices, so stand in a fake speechSynthesis that records what it says.
-  async function fakeVoices(page: Page) {
-    await page.addInitScript(() => {
-      const voices = [
-        { name: "Samantha", lang: "en-US", voiceURI: "samantha", default: true, localService: true },
-        { name: "Daniel", lang: "en-GB", voiceURI: "daniel", default: false, localService: true },
-        { name: "Amélie", lang: "fr-CA", voiceURI: "amelie", default: false, localService: true },
-      ];
-      const spoken: { text: string; voice: string | null }[] = [];
-      (window as unknown as { spoken: typeof spoken }).spoken = spoken;
-      class Utterance {
-        text: string;
-        voice: { name: string } | null = null;
-        lang = "";
-        rate = 1;
-        constructor(text: string) {
-          this.text = text;
-        }
+// Headless Chromium has no voices, so stand in a fake speechSynthesis that records what it says.
+async function fakeVoices(page: Page) {
+  await page.addInitScript(() => {
+    const voices = [
+      { name: "Samantha", lang: "en-US", voiceURI: "samantha", default: true, localService: true },
+      { name: "Daniel", lang: "en-GB", voiceURI: "daniel", default: false, localService: true },
+      { name: "Amélie", lang: "fr-CA", voiceURI: "amelie", default: false, localService: true },
+    ];
+    const spoken: { text: string; voice: string | null }[] = [];
+    (window as unknown as { spoken: typeof spoken }).spoken = spoken;
+    class Utterance {
+      text: string;
+      voice: { name: string } | null = null;
+      lang = "";
+      rate = 1;
+      constructor(text: string) {
+        this.text = text;
       }
-      const synth = Object.assign(new EventTarget(), {
-        getVoices: () => voices,
-        speak: (u: Utterance) => spoken.push({ text: u.text, voice: u.voice?.name ?? null }),
-        cancel: () => undefined,
-      });
-      Object.defineProperty(window, "speechSynthesis", { value: synth, configurable: true });
-      Object.defineProperty(window, "SpeechSynthesisUtterance", { value: Utterance, configurable: true });
+    }
+    const synth = Object.assign(new EventTarget(), {
+      getVoices: () => voices,
+      speak: (u: Utterance) => spoken.push({ text: u.text, voice: u.voice?.name ?? null }),
+      cancel: () => undefined,
     });
-  }
-  const spoken = (page: Page) =>
-    page.evaluate(() => (window as unknown as { spoken: { text: string; voice: string | null }[] }).spoken);
+    Object.defineProperty(window, "speechSynthesis", { value: synth, configurable: true });
+    Object.defineProperty(window, "SpeechSynthesisUtterance", { value: Utterance, configurable: true });
+  });
+}
+const spoken = (page: Page) =>
+  page.evaluate(() => (window as unknown as { spoken: { text: string; voice: string | null }[] }).spoken);
 
+
+test.describe("voice", () => {
   test("lists English voices, tests the chosen one, and remembers it per routine", async ({ page }) => {
     await fakeVoices(page);
     await page.goto("/");
@@ -247,5 +248,193 @@ test.describe("voice", () => {
   test("no voices on the tablet: no voice picker", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByLabel("Voice", { exact: true })).toBeHidden();
+  });
+});
+
+test.describe("where you feel it and good form", () => {
+  async function toSquats(page: Page) {
+    await open(page);
+    await page.getByRole("button", { name: "Start" }).click();
+    await page.getByRole("button", { name: "Skip" }).click(); // ready
+    await expect(page.locator("#feel")).toBeHidden(); // warm up: nothing to feel
+    await expect(page.getByRole("button", { name: "Am I doing it right?" })).toBeHidden();
+    await page.getByRole("button", { name: "Skip" }).click(); // warm up
+    await expect(page.locator("#move-name")).toHaveText("Squats");
+  }
+
+  test("each move names and highlights where you feel it", async ({ page }) => {
+    await toSquats(page);
+    await expect(page.locator("#feel")).toHaveText("Feel it most:ThighsGlutesA little:Belly");
+    await expect(page.locator("#art .glow-main")).toHaveCount(1);
+    await expect(page.locator("#art .glow-also")).toHaveCount(1);
+  });
+
+  test("Am I doing it right? pauses, shows the animation and tips, then resumes", async ({ page }) => {
+    await toSquats(page);
+    await page.clock.runFor(5_000);
+    await expect(page.getByRole("timer")).toHaveText("25");
+
+    await page.getByRole("button", { name: "Am I doing it right?" }).click();
+    const dialog = page.getByRole("dialog", { name: "Squats" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("img", { name: "Squats, done right" })).toBeVisible();
+    await expect(dialog.locator("animate")).not.toHaveCount(0);
+    await expect(dialog.getByText("Knees point the same way as your toes")).toBeVisible();
+    await expect(dialog.getByText("Avoid: Knees falling inward")).toBeVisible();
+
+    await page.clock.runFor(20_000);
+    await expect(page.getByRole("timer")).toHaveText("25"); // paused while watching
+
+    await dialog.getByRole("button", { name: "Got it" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+    await page.clock.runFor(5_000);
+    await expect(page.getByRole("timer")).toHaveText("20");
+  });
+
+  test("no form button during rests", async ({ page }) => {
+    await toSquats(page);
+    await page.getByRole("button", { name: "Skip" }).click();
+    await expect(page.locator("#move-name")).toHaveText("Rest");
+    await expect(page.getByRole("button", { name: "Am I doing it right?" })).toBeHidden();
+  });
+
+  test("tapping a move on the start screen shows how to do it", async ({ page }) => {
+    await page.goto("/?routine=chair-counter");
+    await page.getByRole("button", { name: "Sit-to-stand" }).click();
+    const dialog = page.getByRole("dialog", { name: "Sit-to-stand" });
+    await expect(dialog.getByText("Lean forward, nose over toes, then stand")).toBeVisible();
+    await expect(dialog.locator("#form-feel")).toContainText("Thighs");
+    await dialog.getByRole("button", { name: "Got it" }).click();
+    await expect(dialog).toBeHidden();
+  });
+
+  test("reduced motion shows a still picture", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Plank" }).click();
+    const dialog = page.getByRole("dialog", { name: "Plank" });
+    await expect(dialog.getByRole("img", { name: "Plank, done right" })).toBeVisible();
+    await expect(dialog.locator("animate")).toHaveCount(0);
+  });
+});
+
+test.describe("spoken form reminders", () => {
+  const SQUAT_REMINDERS = [
+    "Sit back, like there's a chair behind you",
+    "Knees point the same way as your toes",
+    "Keep your chest up and heels down",
+    "Watch out for knees falling inward",
+  ];
+
+  test("about 8 s into a move, the voice says one of its tips, also shown on screen", async ({ page }) => {
+    await fakeVoices(page);
+    await page.clock.install();
+    await page.goto("/");
+    await page.getByRole("button", { name: "Start" }).click();
+    await page.getByRole("button", { name: "Skip" }).click(); // ready
+    await page.getByRole("button", { name: "Skip" }).click(); // warm up
+    await expect(page.locator("#move-name")).toHaveText("Squats");
+    const tip = page.locator("#tip");
+
+    await page.clock.runFor(7_000);
+    await expect(tip).toBeHidden();
+    await page.clock.runFor(1_500);
+    await expect(tip).toBeVisible();
+    const said = (await spoken(page)).at(-1)!.text;
+    expect(SQUAT_REMINDERS).toContain(said);
+    await expect(tip).toHaveText(said);
+
+    // Once per move, gone in the rest, and none during rests.
+    await page.clock.runFor(10_000);
+    expect((await spoken(page)).filter((x) => SQUAT_REMINDERS.includes(x.text))).toHaveLength(1);
+    await page.getByRole("button", { name: "Skip" }).click();
+    await expect(page.locator("#move-name")).toHaveText("Rest");
+    await expect(tip).toBeHidden();
+    await page.clock.runFor(15_000);
+    await expect(tip).toBeHidden();
+  });
+
+  test("no reminder while paused", async ({ page }) => {
+    await fakeVoices(page);
+    await page.clock.install();
+    await page.goto("/");
+    await page.getByRole("button", { name: "Start" }).click();
+    await page.getByRole("button", { name: "Skip" }).click();
+    await page.getByRole("button", { name: "Skip" }).click();
+    await page.clock.runFor(5_000);
+    await page.getByRole("button", { name: "Pause" }).click();
+    await page.clock.runFor(20_000);
+    await expect(page.locator("#tip")).toBeHidden();
+    await page.getByRole("button", { name: "Go" }).click();
+    await page.clock.runFor(3_500);
+    await expect(page.locator("#tip")).toBeVisible();
+  });
+
+  test("the same move gets a different reminder next round", async ({ page }) => {
+    await fakeVoices(page);
+    await page.clock.install();
+    await page.goto("/");
+    await page.locator('label:has(input[name="rounds"][value="3"])').click();
+    await page.getByRole("button", { name: "Start" }).click();
+    const skip = page.getByRole("button", { name: "Skip" });
+    await skip.click(); // ready
+    await skip.click(); // warm up
+    const tips: string[] = [];
+    for (let round = 0; round < 3; round++) {
+      await expect(page.locator("#move-name")).toHaveText("Squats");
+      await page.clock.runFor(8_500);
+      tips.push((await page.locator("#tip").textContent())!);
+      // skip to the next round's squats: 7 moves + 7 rests
+      for (let i = 0; i < 14; i++) await skip.click();
+    }
+    expect(tips[1]).not.toBe(tips[0]);
+    expect(tips[2]).not.toBe(tips[1]);
+  });
+});
+
+test.describe("music", () => {
+  test("save a Spotify playlist per routine and open it from Play music", async ({ page }) => {
+    await page.goto("/");
+    const play = page.getByRole("link", { name: "Play music" });
+    await expect(play).toBeHidden();
+
+    await page.getByRole("button", { name: "Add music" }).click();
+    await page.getByLabel("Spotify playlist link").fill("https://open.spotify.com/intl-de/playlist/37i9dQZF1DX76Wlfdnj7AP?si=abc123");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(play).toBeVisible();
+    await expect(play).toHaveAttribute("href", "https://open.spotify.com/playlist/37i9dQZF1DX76Wlfdnj7AP");
+    await expect(play).toHaveAttribute("target", "_blank");
+
+    // The other routine has its own (none yet); both survive a reload.
+    await page.locator('label:has(input[name="routine"][value="chair-counter"])').click();
+    await expect(play).toBeHidden();
+    await page.getByRole("button", { name: "Add music" }).click();
+    await page.getByLabel("Spotify playlist link").fill("spotify:playlist:0vvXsWCC9xrXsKd4FyS8kM");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(play).toHaveAttribute("href", "https://open.spotify.com/playlist/0vvXsWCC9xrXsKd4FyS8kM");
+
+    await page.reload();
+    await expect(play).toHaveAttribute("href", "https://open.spotify.com/playlist/0vvXsWCC9xrXsKd4FyS8kM");
+    await page.locator('label:has(input[name="routine"][value="kids"])').click();
+    await expect(play).toHaveAttribute("href", "https://open.spotify.com/playlist/37i9dQZF1DX76Wlfdnj7AP");
+  });
+
+  test("rejects links that aren't Spotify, and can remove the playlist", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Add music" }).click();
+    await page.getByLabel("Spotify playlist link").fill("https://example.com/playlist/37i9dQZF1DX76Wlfdnj7AP");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("That doesn't look like a Spotify link.", { exact: false })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Play music" })).toBeHidden();
+
+    await page.getByLabel("Spotify playlist link").fill("https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("link", { name: "Play music" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Change" }).click();
+    await page.getByRole("button", { name: "Remove" }).click();
+    await expect(page.getByRole("link", { name: "Play music" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Add music" })).toBeVisible();
   });
 });

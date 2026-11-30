@@ -1,6 +1,8 @@
 import "./style.css";
+import { formAnimation } from "./form";
+import { parseSpotify, spotifyUrl } from "./music";
 import { buildPlan, totalSeconds, type Choices, type Phase } from "./plan";
-import { findRoutine, ROUTINES, type Routine } from "./routines";
+import { drawing, findRoutine, ROUTINES, type Move, type Routine } from "./routines";
 import { Sounds } from "./sounds";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -9,6 +11,8 @@ const RING = 2 * Math.PI * 52;
 const STORAGE_KEY = "circuit-timer:routine";
 // One voice per routine, so each person keeps the voice they picked.
 const voiceKey = (routineId: string) => `circuit-timer:voice:${routineId}`;
+// One playlist per routine, so each person gets their own music.
+const musicKey = (routineId: string) => `circuit-timer:music:${routineId}`;
 
 let routine: Routine = ROUTINES[0];
 let plan: Phase[] = [];
@@ -17,6 +21,10 @@ let endsAt = 0; // Date.now() when the current phase ends
 let pausedLeft: number | null = null; // ms left, while paused
 let lastShown = -1;
 let switched = false; // "Switch sides" said for this phase
+let tipped = false; // form reminder given for this phase
+const lastTip = new Map<string, string>(); // per move, so rounds don't repeat the same reminder
+/** How far into a move the voice gives its form reminder (before any "Switch sides" at halfway). */
+const TIP_AT_MS = 8_000;
 let timer: number | undefined;
 let wakeLock: { release(): Promise<void> } | null = null;
 const sounds = new Sounds();
@@ -48,6 +56,41 @@ function store(key: string, value: string | null) {
   } catch {
     /* private mode: just don't remember */
   }
+}
+
+// ---------- music ----------
+
+function renderMusic() {
+  const ref = parseSpotify(load(musicKey(routine.id)) ?? "");
+  const play = $<HTMLAnchorElement>("music-play");
+  play.hidden = !ref;
+  if (ref) play.href = spotifyUrl(ref);
+  $("music-edit").textContent = ref ? "Change" : "Add music";
+  $("music-edit").hidden = false;
+  $("music-remove").hidden = !ref;
+  $("music-form").hidden = true;
+  $<HTMLInputElement>("music-link").value = ref ? spotifyUrl(ref) : "";
+  $("music-hint").textContent = "In Spotify: open the playlist, tap ··· then Share, then Copy link.";
+  $("music-hint").classList.remove("error");
+}
+
+function editMusic() {
+  $("music-form").hidden = false;
+  $("music-edit").hidden = true;
+  $<HTMLInputElement>("music-link").focus();
+}
+
+function saveMusic(e: Event) {
+  e.preventDefault();
+  const raw = $<HTMLInputElement>("music-link").value;
+  const ref = parseSpotify(raw);
+  if (!ref) {
+    $("music-hint").textContent = "That doesn't look like a Spotify link. Copy it from Spotify's Share menu.";
+    $("music-hint").classList.add("error");
+    return;
+  }
+  store(musicKey(routine.id), spotifyUrl(ref));
+  renderMusic();
 }
 
 // ---------- voice ----------
@@ -112,10 +155,21 @@ function selectRoutine(r: Routine) {
     .forEach((el) => el.addEventListener("change", updateTotal));
 
   $("move-list").innerHTML = r.moves
-    .map((m) => `<li><svg viewBox="0 0 160 92" aria-hidden="true">${m.art}</svg><span>${m.name}</span></li>`)
+    .map(
+      (m) =>
+        `<li><button type="button" class="move" data-move="${m.id}">` +
+        `<svg viewBox="0 0 160 92" aria-hidden="true">${drawing(m)}</svg><span>${m.name}</span></button></li>`,
+    )
     .join("");
+  for (const btn of document.querySelectorAll<HTMLButtonElement>("#move-list button.move")) {
+    btn.addEventListener("click", () => {
+      const m = r.moves.find((x) => x.id === btn.dataset.move);
+      if (m) showForm(m);
+    });
+  }
 
   renderVoices();
+  renderMusic();
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="routine"]')) {
     input.checked = input.value === r.id;
   }
@@ -169,14 +223,17 @@ function enterPhase(i: number) {
   pausedLeft = null;
   lastShown = -1;
   switched = false;
+  tipped = false;
+  $("tip").hidden = true;
 
   document.body.dataset.phase = phase.kind;
   $("move-name").textContent = phase.move.name;
   $("cue").textContent = phase.move.cue;
   $("switch").hidden = true;
   const art = $("art") as unknown as SVGSVGElement;
-  art.innerHTML = phase.move.art;
+  art.innerHTML = drawing(phase.move);
   art.setAttribute("aria-label", `Drawing of ${phase.move.name}`);
+  renderFeel(phase.move);
 
   const rounds = plan.reduce((n, p) => Math.max(n, p.round ?? 0), 0);
   $("round").textContent = phase.round ? `Round ${phase.round} of ${rounds}` : "";
@@ -194,6 +251,60 @@ function enterPhase(i: number) {
   render();
 }
 
+function feelHtml(move: Move): string {
+  const feel = move.feel;
+  if (!feel) return "";
+  const chips = (names: string[], cls: string) =>
+    names.map((n) => `<span class="chip ${cls}"><i aria-hidden="true"></i>${escapeHtml(n)}</span>`).join("");
+  return (
+    `<span class="feel-label">Feel it most:</span>${chips(feel.main, "main")}` +
+    (feel.also?.length ? `<span class="feel-label">A little:</span>${chips(feel.also, "also")}` : "")
+  );
+}
+
+function renderFeel(move: Move) {
+  $("feel").hidden = !move.feel;
+  $("feel").innerHTML = feelHtml(move);
+  $("howto").hidden = !move.form;
+}
+
+// ---------- "Am I doing it right?" ----------
+
+let pausedForForm = false;
+
+function showForm(move: Move) {
+  if (!move.form) return;
+  const dialog = $<HTMLDialogElement>("form-dialog");
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  $("form-title").textContent = move.name;
+  const art = $("form-art") as unknown as SVGSVGElement;
+  art.innerHTML = formAnimation(move.form, reduced);
+  art.setAttribute("aria-label", `${move.name}, done right`);
+  $("form-feel").innerHTML = feelHtml(move);
+  $("form-tips").innerHTML =
+    move.form.tips.map((t) => `<li class="do">${escapeHtml(t)}</li>`).join("") +
+    (move.form.avoid ?? []).map((t) => `<li class="avoid"><b>Avoid:</b> ${escapeHtml(t)}</li>`).join("");
+  // Watching the demo shouldn't eat the work time.
+  pausedForForm = timer !== undefined && pausedLeft === null;
+  if (pausedForForm) togglePause();
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+}
+
+/** One of the move's tips or things to avoid, at random, not the same as last time. */
+function pickTip(move: Move, random = Math.random): string | null {
+  const form = move.form;
+  if (!form) return null;
+  const pool = [
+    ...form.tips,
+    ...(form.avoid ?? []).map((a) => `Watch out for ${a.charAt(0).toLowerCase()}${a.slice(1)}`),
+  ];
+  const fresh = pool.length > 1 ? pool.filter((t) => t !== lastTip.get(move.id)) : pool;
+  const tip = fresh[Math.floor(random() * fresh.length)] ?? null;
+  if (tip) lastTip.set(move.id, tip);
+  return tip;
+}
+
 function render() {
   const phase = plan[index];
   const left = pausedLeft ?? Math.max(0, endsAt - Date.now());
@@ -202,6 +313,16 @@ function render() {
     $("seconds").textContent = String(shown);
     if (pausedLeft === null && shown > 0 && shown <= 3 && lastShown !== -1) sounds.tick();
     lastShown = shown;
+  }
+  const elapsed = phase.seconds * 1000 - left;
+  if (phase.kind === "work" && !tipped && pausedLeft === null && elapsed >= TIP_AT_MS && left > 3_000) {
+    tipped = true;
+    const tip = pickTip(phase.move);
+    if (tip) {
+      $("tip").textContent = tip;
+      $("tip").hidden = false;
+      sounds.say(tip);
+    }
   }
   if (phase.move.switchHalfway && !switched && left <= (phase.seconds * 1000) / 2) {
     switched = true;
@@ -284,6 +405,18 @@ function skip() {
 }
 
 $("start").addEventListener("click", start);
+$("music-edit").addEventListener("click", editMusic);
+$("music-form").addEventListener("submit", saveMusic);
+$("music-remove").addEventListener("click", () => {
+  store(musicKey(routine.id), null);
+  renderMusic();
+});
+$("howto").addEventListener("click", () => showForm(plan[index].move));
+$<HTMLDialogElement>("form-dialog").addEventListener("close", () => {
+  ($("form-art") as unknown as SVGSVGElement).innerHTML = "";
+  if (pausedForForm && pausedLeft !== null && timer !== undefined) togglePause();
+  pausedForForm = false;
+});
 $<HTMLSelectElement>("voice").addEventListener("change", (e) => {
   const value = (e.target as HTMLSelectElement).value || null;
   sounds.voiceURI = value;
