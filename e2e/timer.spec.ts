@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import { ROUTINES } from "../src/routines";
+import { clipName, routineLines } from "../src/voice-lines";
 
 const MOVES = [
   "Squats",
@@ -213,6 +216,35 @@ const spoken = (page: Page) =>
   page.evaluate(() => (window as unknown as { spoken: { text: string; voice: string | null }[] }).spoken);
 
 
+// Stands in for the voice/ folder the image build records: a manifest with two natural voices
+// and the same real clip for every line. Returns the clip paths the page asked for.
+const CLIP = readFileSync(new URL("./fixtures/clip.mp3", import.meta.url));
+async function naturalVoices(page: Page, opts: { missing?: string[] } = {}) {
+  const missing = new Set((opts.missing ?? []).map(clipName));
+  const requested: string[] = [];
+  const clips = [...new Set(ROUTINES.flatMap(routineLines).map(clipName))];
+  await page.route("**/voice/manifest.json", (route) =>
+    route.fulfill({
+      json: {
+        voices: [
+          { id: "heart", label: "Heart (natural, US)" },
+          { id: "emma", label: "Emma (natural, UK)" },
+        ],
+        clips,
+      },
+    }),
+  );
+  await page.route("**/voice/*/*.mp3", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    requested.push(path);
+    const name = path.split("/").pop()!.replace(".mp3", "");
+    return missing.has(name)
+      ? route.fulfill({ status: 404 })
+      : route.fulfill({ body: CLIP, contentType: "audio/mpeg" });
+  });
+  return requested;
+}
+
 test.describe("voice", () => {
   test("lists English voices, tests the chosen one, and remembers it per routine", async ({ page }) => {
     await fakeVoices(page);
@@ -243,6 +275,61 @@ test.describe("voice", () => {
     await page.getByRole("button", { name: "Start" }).click();
     await page.getByRole("button", { name: "Skip" }).click(); // to the warm up
     expect((await spoken(page)).at(-1)).toEqual({ text: "Warm up", voice: "Daniel" });
+  });
+
+  test("natural voices come first and are the default; Test plays the recorded clip", async ({ page }) => {
+    await fakeVoices(page);
+    const clips = await naturalVoices(page);
+    await page.goto("/");
+    const voice = page.getByLabel("Voice", { exact: true });
+    await expect(voice.locator("option")).toHaveText([
+      "Heart (natural, US)",
+      "Emma (natural, UK)",
+      "Tablet default",
+      "Daniel (en-GB)",
+      "Samantha (en-US)",
+    ]);
+    await expect(voice).toHaveValue("natural:heart");
+
+    await voice.selectOption({ label: "Emma (natural, UK)" });
+    await page.getByRole("button", { name: "Test" }).click();
+    await expect.poll(() => clips).toContain(`/voice/emma/${clipName("Hi! Next up, Squats.")}.mp3`);
+    await page.waitForTimeout(300); // long enough for a failed clip to fall back to speech
+    expect(await spoken(page)).toEqual([]); // the clip played, not the tablet's voice
+
+    await page.reload();
+    await expect(voice).toHaveValue("natural:emma");
+  });
+
+  test("picking the tablet default sticks even when natural voices exist", async ({ page }) => {
+    await fakeVoices(page);
+    await naturalVoices(page);
+    await page.goto("/");
+    const voice = page.getByLabel("Voice", { exact: true });
+    await expect(voice).toHaveValue("natural:heart");
+    await voice.selectOption({ label: "Tablet default" });
+    await page.reload();
+    await expect(voice.locator("option")).toHaveCount(5);
+    await expect(voice).toHaveValue("");
+  });
+
+  test("the workout plays clips, and falls back to the tablet's voice for a missing one", async ({ page }) => {
+    await fakeVoices(page);
+    const clips = await naturalVoices(page, { missing: ["Warm up"] });
+    await page.clock.install();
+    await page.goto("/");
+    await expect(page.getByLabel("Voice", { exact: true })).toHaveValue("natural:heart");
+    await page.getByRole("button", { name: "Start" }).click();
+    // Start fetches the routine's clips up front, so nothing waits on the network mid-workout.
+    await expect.poll(() => clips.length).toBeGreaterThan(20);
+
+    await page.getByRole("button", { name: "Skip" }).click(); // to the warm up: its clip is missing
+    await expect.poll(() => spoken(page)).toEqual([{ text: "Warm up", voice: null }]);
+
+    await page.getByRole("button", { name: "Skip" }).click(); // to squats: recorded
+    await expect(page.locator("#move-name")).toHaveText("Squats");
+    await page.waitForTimeout(300);
+    expect(await spoken(page)).toHaveLength(1);
   });
 
   test("no voices on the tablet: no voice picker", async ({ page }) => {
