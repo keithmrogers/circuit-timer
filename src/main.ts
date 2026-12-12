@@ -3,7 +3,8 @@ import { formAnimation } from "./form";
 import { parseSpotify, spotifyUrl } from "./music";
 import { buildPlan, totalSeconds, type Choices, type Phase } from "./plan";
 import { drawing, findRoutine, ROUTINES, type Move, type Routine } from "./routines";
-import { Sounds } from "./sounds";
+import { NATURAL, Sounds } from "./sounds";
+import { greetingLine, restLine, routineLines, SWITCH_SIDES, tipLines } from "./voice-lines";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -95,17 +96,20 @@ function saveMusic(e: Event) {
 
 // ---------- voice ----------
 
+// The recorded natural voices (when the build made them) come first and are the default;
+// then "Tablet default" and the tablet's own voices.
 function renderVoices() {
-  const voices = sounds.voices();
-  $("voice-row").hidden = voices.length === 0;
+  const natural = (sounds.natural?.voices ?? []).map((v) => ({ value: NATURAL + v.id, label: v.label }));
+  const tablet = sounds.voices().map((v) => ({ value: v.voiceURI, label: `${v.name} (${v.lang})` }));
+  const option = (o: { value: string; label: string }) =>
+    `<option value="${escapeAttr(o.value)}">${escapeHtml(o.label)}</option>`;
+  $("voice-row").hidden = natural.length + tablet.length === 0;
   const select = $<HTMLSelectElement>("voice");
-  select.innerHTML =
-    `<option value="">Tablet default</option>` +
-    voices
-      .map((v) => `<option value="${escapeAttr(v.voiceURI)}">${escapeHtml(v.name)} (${escapeHtml(v.lang)})</option>`)
-      .join("");
+  select.innerHTML = [...natural.map(option), option({ value: "", label: "Tablet default" }), ...tablet.map(option)].join("");
+  // Nothing saved: the first natural voice. "" saved: the tablet default, picked on purpose.
   const saved = load(voiceKey(routine.id));
-  sounds.voiceURI = saved && voices.some((v) => v.voiceURI === saved) ? saved : null;
+  const known = [...natural, ...tablet].some((o) => o.value === saved);
+  sounds.voiceURI = saved !== null && known ? saved : saved === "" ? null : (natural[0]?.value ?? null);
   select.value = sounds.voiceURI ?? "";
 }
 
@@ -244,7 +248,7 @@ function enterPhase(i: number) {
   $("next").textContent = next ? `Next: ${next.move.name}` : "Last one!";
   $("pause").textContent = "Pause";
 
-  if (phase.kind === "rest" && next) sounds.say(`Rest. Next, ${next.move.name}.`);
+  if (phase.kind === "rest" && next) sounds.say(restLine(next.move));
   else if (phase.kind !== "ready") sounds.say(phase.move.name);
   if (i > 0) sounds.go();
 
@@ -293,12 +297,7 @@ function showForm(move: Move) {
 
 /** One of the move's tips or things to avoid, at random, not the same as last time. */
 function pickTip(move: Move, random = Math.random): string | null {
-  const form = move.form;
-  if (!form) return null;
-  const pool = [
-    ...form.tips,
-    ...(form.avoid ?? []).map((a) => `Watch out for ${a.charAt(0).toLowerCase()}${a.slice(1)}`),
-  ];
+  const pool = tipLines(move);
   const fresh = pool.length > 1 ? pool.filter((t) => t !== lastTip.get(move.id)) : pool;
   const tip = fresh[Math.floor(random() * fresh.length)] ?? null;
   if (tip) lastTip.set(move.id, tip);
@@ -327,7 +326,7 @@ function render() {
   if (phase.move.switchHalfway && !switched && left <= (phase.seconds * 1000) / 2) {
     switched = true;
     $("switch").hidden = false;
-    sounds.say("Switch sides");
+    sounds.say(SWITCH_SIDES);
     sounds.go();
   }
   const fraction = phase.seconds > 0 ? left / (phase.seconds * 1000) : 0;
@@ -361,6 +360,7 @@ function letSleep() {
 function start() {
   sounds.enabled = ($("sound") as HTMLInputElement).checked;
   sounds.unlock(); // inside the tap, so iPad lets us play sound
+  sounds.preload(routineLines(routine));
   plan = buildPlan(routine, readChoices());
   showScreen("run");
   enterPhase(0);
@@ -418,13 +418,14 @@ $<HTMLDialogElement>("form-dialog").addEventListener("close", () => {
   pausedForForm = false;
 });
 $<HTMLSelectElement>("voice").addEventListener("change", (e) => {
-  const value = (e.target as HTMLSelectElement).value || null;
-  sounds.voiceURI = value;
-  store(voiceKey(routine.id), value);
+  const value = (e.target as HTMLSelectElement).value;
+  sounds.voiceURI = value || null;
+  store(voiceKey(routine.id), value); // "" too, so picking the tablet default sticks
 });
 $("voice-test").addEventListener("click", () => {
   sounds.enabled = true;
-  sounds.say(`Hi! Next up, ${routine.moves[0].name}.`);
+  sounds.unlock();
+  sounds.say(greetingLine(routine));
 });
 $("pause").addEventListener("click", togglePause);
 $("skip").addEventListener("click", skip);
@@ -439,5 +440,6 @@ document.addEventListener("visibilitychange", () => {
 
 renderRoutineList();
 sounds.onVoicesChanged(() => renderVoices());
+void sounds.loadNatural().then((voices) => voices.length && renderVoices());
 selectRoutine(findRoutine(savedRoutineId()) ?? ROUTINES[0]);
 showScreen("setup");

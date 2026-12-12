@@ -14,7 +14,9 @@ Each move shows **where you feel it**: orange-red glows on the drawing (and labe
 
 **Music:** tap **Add music** on the start screen and paste a Spotify playlist link (in Spotify: ··· → Share → Copy link). Each routine keeps its own. **Play music** then opens it in the Spotify app; switch back to the timer and tap Start. Beeps play over the music instead of stopping it (Safari's Audio Session API, where supported); the voice briefly lowers the music while it talks. No Spotify login or Premium needed beyond what the Spotify app itself needs.
 
-The start screen also has a **Voice** picker (the tablet's English voices, with a Test button). Each routine remembers its own voice, so each person keeps theirs. More voices: iPad Settings → Accessibility → Spoken Content → Voices (the Enhanced and Premium ones sound far better); Android: Settings → Text-to-speech.
+The start screen also has a **Voice** picker with a Test button. The first choices are **natural voices** (Heart and Michael, US; Emma, UK): every line the app says is recorded ahead of time when the image is built, so they sound like a person, work offline, and sound the same on every tablet. The first one is the default. Below them are **Tablet default** and the tablet's own English voices. Each routine remembers its own voice, so each person keeps theirs. If a recorded clip can't load, that line is spoken by the tablet's voice instead. Unlike the tablet's voices, the recorded ones play over Spotify without lowering it.
+
+More tablet voices: iPad Settings → Accessibility → Spoken Content → Voices (the Enhanced and Premium ones sound far better); Android: Settings → Text-to-speech.
 
 Each matches a printable poster. To add a routine, write a `Routine` in `src/routines.ts` and add it to `ROUTINES`; the timings, rest drawing, colors and move list all come from there.
 
@@ -29,6 +31,18 @@ npm install
 npm run dev        # http://localhost:5173
 npm test           # browser tests (Playwright, fake clock, so a full workout runs in seconds)
 ```
+
+`npm run dev` has no recorded voices, so it uses the tablet's (the picker shows only those). To hear the natural ones locally, record them into `public/voice/` (about 2 minutes per voice on a laptop CPU):
+
+```bash
+pip install -r scripts/voice/requirements.txt
+curl -LO https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx
+curl -LO https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin
+node scripts/voice/lines.ts > voice-lines.json
+python scripts/voice/generate.py voice-lines.json public/voice --model kokoro-v1.0.onnx --voices voices-v1.0.bin
+```
+
+Everything the app says is built in `src/voice-lines.ts` (move names, "Rest. Next, …", tips, "Switch sides"), so new moves and tips get recorded on the next image build with nothing else to do. To add or change a voice, edit `VOICES` in `scripts/voice/generate.py` (Kokoro voice names: `af_`/`am_` American woman/man, `bf_`/`bm_` British).
 
 Routines, moves, drawings, muscle glows (`feel`) and form animations (`form`, two poses SVG tweens between) are in `src/routines.ts`; `src/plan.ts` turns a routine into the timed phases.
 
